@@ -698,7 +698,7 @@ func TestStrictJSONParsingForRejectionPayloadAndRequest(t *testing.T) {
 		`["BadDeviceToken"]`,
 	} {
 		rej := apn.ParseRejection(400, "id", []byte(body))
-		if rej.ShouldRemoveToken() || rej.Reason != "" || rej.Timestamp != nil {
+		if rej.ShouldRemoveToken() || rej.Reason != (apn.Reason{}) || rej.Timestamp != nil {
 			t.Fatalf("body %s: expected fallback unknown rejection, got %+v", body, rej)
 		}
 	}
@@ -752,7 +752,7 @@ func TestRedactionOmitsCredentialsEverywhere(t *testing.T) {
 	rejErr := &apn.RejectionError{
 		Rejection: apn.Rejection{
 			StatusCode: 400,
-			Reason:     apn.Reason(jwt),
+			Reason:     apn.NewReason(jwt),
 			APNsID:     jwt,
 		},
 	}
@@ -773,6 +773,7 @@ func TestRedactionOmitsCredentialsEverywhere(t *testing.T) {
 	)
 
 	reasonJSON, _ := json.Marshal(rejErr.Rejection.Reason)
+	reasonMapJSON, _ := json.Marshal(map[apn.Reason]int{rejErr.Rejection.Reason: 1})
 	rejectionJSON, _ := json.Marshal(rejErr.Rejection)
 	rejErrJSON, _ := json.Marshal(rejErr)
 	rejErrValJSON, _ := json.Marshal(*rejErr)
@@ -792,6 +793,7 @@ func TestRedactionOmitsCredentialsEverywhere(t *testing.T) {
 		fmt.Sprintf("%v %+v %#v %s", *rejErr, *rejErr, *rejErr, *rejErr),
 		fmt.Sprintf("%v %+v %#v %s", rejErr.Rejection, rejErr.Rejection, rejErr.Rejection, rejErr.Rejection),
 		string(reasonJSON),
+		string(reasonMapJSON),
 		string(rejectionJSON),
 		string(rejErrJSON),
 		string(rejErrValJSON),

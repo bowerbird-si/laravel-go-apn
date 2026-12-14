@@ -28,6 +28,8 @@ const (
 	DefaultMaxResponseBytes = 65536
 )
 
+type usingHTTPSProxyKey struct{}
+
 // Client is an HTTP/2 APNs provider client. It is safe for concurrent use and
 // shares its HTTP/2 connection pool and provider [TokenCache] across goroutines.
 //
@@ -35,6 +37,7 @@ const (
 // credentials, tokens, and URLs on both pointer and value receivers.
 type Client struct {
 	http             *http.Client
+	proxyFunc        func(*http.Request) (*url.URL, error)
 	baseURL          *url.URL
 	defaultTopic     string
 	maxResponseBytes int
@@ -54,6 +57,7 @@ type clientConfig struct {
 	connectTimeout   time.Duration
 	maxResponseBytes int
 	tlsRootCAs       *x509.CertPool
+	proxyFunc        func(*http.Request) (*url.URL, error)
 }
 
 // WithEnvironment selects [EnvironmentProduction] or [EnvironmentSandbox]. An
@@ -189,6 +193,7 @@ func NewClient(signer *Signer, defaultTopic string, opts ...ClientOption) (*Clie
 		ForceAttemptHTTP2:   true,
 	}
 
+	var proxyFn func(*http.Request) (*url.URL, error)
 	if cfg.baseURLLoopback {
 		protocols.SetUnencryptedHTTP2(true)
 		transport.Protocols = &protocols
@@ -209,11 +214,11 @@ func NewClient(signer *Signer, defaultTopic string, opts ...ClientOption) (*Clie
 			transport.DialContext = dialer.DialContext
 		}
 	} else {
-		protocols.SetHTTP2(true)
-		transport.Protocols = &protocols
-		transport.Proxy = http.ProxyFromEnvironment
-		transport.DialContext = dialer.DialContext
-		transport.TLSClientConfig = &tls.Config{
+		proxyFn = cfg.proxyFunc
+		if proxyFn == nil {
+			proxyFn = http.ProxyFromEnvironment
+		}
+		originTLSConfig := &tls.Config{
 			MinVersion: tls.VersionTLS12,
 			NextProtos: []string{"h2"},
 			RootCAs:    cfg.tlsRootCAs,
@@ -223,6 +228,43 @@ func NewClient(signer *Signer, defaultTopic string, opts ...ClientOption) (*Clie
 				}
 				return nil
 			},
+		}
+		proxyTLSConfig := &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			RootCAs:    cfg.tlsRootCAs,
+		}
+
+		protocols.SetHTTP2(true)
+		transport.Protocols = &protocols
+		transport.Proxy = proxyFn
+		transport.DialContext = dialer.DialContext
+		// TLSClientConfig governs the inner APNs TLS connection after HTTP/HTTPS/SOCKS5 proxy tunneling.
+		transport.TLSClientConfig = originTLSConfig
+		// DialTLSContext handles both direct origin connections (strict h2 ALPN) and
+		// outer https:// proxy connections (where Go clears ALPN before CONNECT).
+		transport.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			rawConn, dialErr := dialer.DialContext(ctx, network, addr)
+			if dialErr != nil {
+				return nil, dialErr
+			}
+			host, _, splitErr := net.SplitHostPort(addr)
+			if splitErr != nil {
+				_ = rawConn.Close()
+				return nil, splitErr
+			}
+			var tlsCfg *tls.Config
+			if viaHTTPSProxy, _ := ctx.Value(usingHTTPSProxyKey{}).(bool); viaHTTPSProxy {
+				tlsCfg = proxyTLSConfig.Clone()
+			} else {
+				tlsCfg = originTLSConfig.Clone()
+			}
+			tlsCfg.ServerName = host
+			tlsConn := tls.Client(rawConn, tlsCfg)
+			if hsErr := tlsConn.HandshakeContext(ctx); hsErr != nil {
+				_ = rawConn.Close()
+				return nil, hsErr
+			}
+			return tlsConn, nil
 		}
 	}
 
@@ -236,6 +278,7 @@ func NewClient(signer *Signer, defaultTopic string, opts ...ClientOption) (*Clie
 
 	return &Client{
 		http:             httpClient,
+		proxyFunc:        proxyFn,
 		baseURL:          baseURL,
 		defaultTopic:     defaultTopic,
 		maxResponseBytes: cfg.maxResponseBytes,
@@ -276,6 +319,11 @@ func (c *Client) Send(ctx context.Context, deviceToken string, req Request) (Res
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(payloadBytes))
 	if err != nil {
 		return Response{}, ErrTransportFailed
+	}
+	if c.proxyFunc != nil {
+		if proxyURL, proxyErr := c.proxyFunc(httpReq); proxyErr == nil && proxyURL != nil && strings.EqualFold(proxyURL.Scheme, "https") {
+			httpReq = httpReq.WithContext(context.WithValue(httpReq.Context(), usingHTTPSProxyKey{}, true))
+		}
 	}
 	for k, vals := range headers {
 		httpReq.Header[k] = append([]string(nil), vals...)

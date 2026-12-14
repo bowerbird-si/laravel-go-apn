@@ -182,7 +182,7 @@ func TestMapsAPNsRejectionsAndUsesBackgroundPriority(t *testing.T) {
 		{"bb", 400, apn.ReasonBadDeviceToken, nil, true},
 		{"cc", 403, apn.ReasonExpiredProviderToken, nil, false},
 		{"dd", 400, apn.ReasonDeviceTokenNotForTopic, nil, true},
-		{"ee", 503, apn.Reason("ExampleNewReason"), nil, false},
+		{"ee", 503, apn.NewReason("ExampleNewReason"), nil, false},
 	}
 
 	for _, tc := range cases {

@@ -145,16 +145,21 @@ func testLoopbackH2C(t *testing.T, signer *apn.Signer, pub *ecdsa.PublicKey) {
 		jwt, ok := strings.CutPrefix(r.Header.Get("authorization"), "bearer ")
 		if !ok {
 			t.Errorf("missing bearer authorization header")
-		} else if parts := strings.Split(jwt, "."); len(parts) == 3 {
-			sig, err := base64.RawURLEncoding.DecodeString(parts[2])
-			if err != nil || len(sig) != 64 {
-				t.Errorf("invalid ES256 signature")
+		} else {
+			parts := strings.Split(jwt, ".")
+			if len(parts) != 3 {
+				t.Errorf("expected 3 JWT segments, got %d", len(parts))
 			} else {
-				digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-				rInt := new(big.Int).SetBytes(sig[:32])
-				sInt := new(big.Int).SetBytes(sig[32:])
-				if !ecdsa.Verify(pub, digest[:], rInt, sInt) {
-					t.Errorf("ES256 signature verification failed")
+				sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+				if err != nil || len(sig) != 64 {
+					t.Errorf("invalid ES256 signature")
+				} else {
+					digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+					rInt := new(big.Int).SetBytes(sig[:32])
+					sInt := new(big.Int).SetBytes(sig[32:])
+					if !ecdsa.Verify(pub, digest[:], rInt, sInt) {
+						t.Errorf("ES256 signature verification failed")
+					}
 				}
 			}
 		}

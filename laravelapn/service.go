@@ -2,6 +2,7 @@ package laravelapn
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -98,24 +99,31 @@ func Send(ctx context.Context, deviceToken string, req apn.Request) (apn.Respons
 }
 
 // String formats s safely without exposing credentials or URLs.
-func (s *Service) String() string {
-	if s == nil {
-		return "<nil>"
-	}
+func (s Service) String() string {
 	return fmt.Sprintf("laravelapn.Service{Ready:%t}", s.client != nil && s.err == nil)
 }
 
 // GoString implements [fmt.GoStringer] safely.
-func (s *Service) GoString() string {
+func (s Service) GoString() string {
 	return s.String()
 }
 
 // Format implements [fmt.Formatter] safely.
-func (s *Service) Format(f fmt.State, _ rune) {
+func (s Service) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte(s.String()))
 }
 
 // LogValue implements [slog.LogValuer] safely.
-func (s *Service) LogValue() slog.Value {
+func (s Service) LogValue() slog.Value {
 	return slog.StringValue(s.String())
+}
+
+// MarshalText implements [encoding.TextMarshaler] safely.
+func (s Service) MarshalText() ([]byte, error) {
+	return []byte(s.String()), nil
+}
+
+// MarshalJSON implements [json.Marshaler] safely.
+func (s Service) MarshalJSON() ([]byte, error) {
+	return json.Marshal(s.String())
 }

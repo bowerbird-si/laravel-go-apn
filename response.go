@@ -17,75 +17,83 @@ type Response struct {
 	APNsUniqueID string
 }
 
-// Reason is an APNs error reason string from a non-200 response body.
+// Reason is a comparable APNs error reason decoded from a non-200 response body.
 //
-// String, GoString, Format, LogValue, MarshalText, and MarshalJSON return the
-// reason name for known APNs reasons and redact unrecognized response text
+// String, GoString, Format, LogValue, MarshalText, and MarshalJSON (including
+// when used as a JSON map key such as `map[apn.Reason]int`) return the reason
+// name for known APNs reasons and redact unrecognized response text
 // (`Other([redacted])`). Use [Reason.Raw] when you explicitly need the
 // unredacted wire string.
-type Reason string
+type Reason struct {
+	raw string
+}
 
-const (
+// NewReason constructs a [Reason] from a raw wire string.
+func NewReason(raw string) Reason {
+	return Reason{raw: raw}
+}
+
+var (
 	// ReasonBadCollapseID reports an invalid collapse identifier.
-	ReasonBadCollapseID Reason = "BadCollapseId"
+	ReasonBadCollapseID = Reason{raw: "BadCollapseId"}
 	// ReasonBadDeviceToken reports an invalid device token.
-	ReasonBadDeviceToken Reason = "BadDeviceToken"
+	ReasonBadDeviceToken = Reason{raw: "BadDeviceToken"}
 	// ReasonBadExpirationDate reports an invalid expiry date.
-	ReasonBadExpirationDate Reason = "BadExpirationDate"
+	ReasonBadExpirationDate = Reason{raw: "BadExpirationDate"}
 	// ReasonBadMessageID reports an invalid APNs message identifier.
-	ReasonBadMessageID Reason = "BadMessageId"
+	ReasonBadMessageID = Reason{raw: "BadMessageId"}
 	// ReasonBadPriority reports an invalid delivery priority.
-	ReasonBadPriority Reason = "BadPriority"
+	ReasonBadPriority = Reason{raw: "BadPriority"}
 	// ReasonBadTopic reports an invalid topic.
-	ReasonBadTopic Reason = "BadTopic"
+	ReasonBadTopic = Reason{raw: "BadTopic"}
 	// ReasonDeviceTokenNotForTopic reports that the token does not match the topic.
-	ReasonDeviceTokenNotForTopic Reason = "DeviceTokenNotForTopic"
+	ReasonDeviceTokenNotForTopic = Reason{raw: "DeviceTokenNotForTopic"}
 	// ReasonDuplicateHeaders reports duplicate request headers.
-	ReasonDuplicateHeaders Reason = "DuplicateHeaders"
+	ReasonDuplicateHeaders = Reason{raw: "DuplicateHeaders"}
 	// ReasonIdleTimeout reports that the connection timed out while idle.
-	ReasonIdleTimeout Reason = "IdleTimeout"
+	ReasonIdleTimeout = Reason{raw: "IdleTimeout"}
 	// ReasonInvalidPushType reports an invalid push type.
-	ReasonInvalidPushType Reason = "InvalidPushType"
+	ReasonInvalidPushType = Reason{raw: "InvalidPushType"}
 	// ReasonMissingDeviceToken reports a missing device token.
-	ReasonMissingDeviceToken Reason = "MissingDeviceToken"
+	ReasonMissingDeviceToken = Reason{raw: "MissingDeviceToken"}
 	// ReasonMissingTopic reports a missing topic header.
-	ReasonMissingTopic Reason = "MissingTopic"
+	ReasonMissingTopic = Reason{raw: "MissingTopic"}
 	// ReasonPayloadEmpty reports an empty payload.
-	ReasonPayloadEmpty Reason = "PayloadEmpty"
+	ReasonPayloadEmpty = Reason{raw: "PayloadEmpty"}
 	// ReasonTopicDisallowed reports a forbidden topic for the credentials.
-	ReasonTopicDisallowed Reason = "TopicDisallowed"
+	ReasonTopicDisallowed = Reason{raw: "TopicDisallowed"}
 	// ReasonBadCertificate reports an invalid certificate.
-	ReasonBadCertificate Reason = "BadCertificate"
+	ReasonBadCertificate = Reason{raw: "BadCertificate"}
 	// ReasonBadCertificateEnvironment reports a certificate targeting another environment.
-	ReasonBadCertificateEnvironment Reason = "BadCertificateEnvironment"
+	ReasonBadCertificateEnvironment = Reason{raw: "BadCertificateEnvironment"}
 	// ReasonExpiredProviderToken reports an expired provider JWT.
-	ReasonExpiredProviderToken Reason = "ExpiredProviderToken"
+	ReasonExpiredProviderToken = Reason{raw: "ExpiredProviderToken"}
 	// ReasonForbidden reports a forbidden request.
-	ReasonForbidden Reason = "Forbidden"
+	ReasonForbidden = Reason{raw: "Forbidden"}
 	// ReasonInvalidProviderToken reports an invalid provider JWT.
-	ReasonInvalidProviderToken Reason = "InvalidProviderToken"
+	ReasonInvalidProviderToken = Reason{raw: "InvalidProviderToken"}
 	// ReasonMissingProviderToken reports a missing provider JWT.
-	ReasonMissingProviderToken Reason = "MissingProviderToken"
+	ReasonMissingProviderToken = Reason{raw: "MissingProviderToken"}
 	// ReasonBadPath reports an invalid request path.
-	ReasonBadPath Reason = "BadPath"
+	ReasonBadPath = Reason{raw: "BadPath"}
 	// ReasonMethodNotAllowed reports an invalid HTTP method.
-	ReasonMethodNotAllowed Reason = "MethodNotAllowed"
+	ReasonMethodNotAllowed = Reason{raw: "MethodNotAllowed"}
 	// ReasonExpiredToken reports an expired device token.
-	ReasonExpiredToken Reason = "ExpiredToken"
+	ReasonExpiredToken = Reason{raw: "ExpiredToken"}
 	// ReasonUnregistered reports that the device token is no longer active for this topic.
-	ReasonUnregistered Reason = "Unregistered"
+	ReasonUnregistered = Reason{raw: "Unregistered"}
 	// ReasonPayloadTooLarge reports that the payload exceeded the provider limit.
-	ReasonPayloadTooLarge Reason = "PayloadTooLarge"
+	ReasonPayloadTooLarge = Reason{raw: "PayloadTooLarge"}
 	// ReasonTooManyProviderTokenUpdates reports that the provider JWT changed too frequently.
-	ReasonTooManyProviderTokenUpdates Reason = "TooManyProviderTokenUpdates"
+	ReasonTooManyProviderTokenUpdates = Reason{raw: "TooManyProviderTokenUpdates"}
 	// ReasonTooManyRequests reports rate limiting by APNs.
-	ReasonTooManyRequests Reason = "TooManyRequests"
+	ReasonTooManyRequests = Reason{raw: "TooManyRequests"}
 	// ReasonInternalServerError reports an internal APNs error.
-	ReasonInternalServerError Reason = "InternalServerError"
+	ReasonInternalServerError = Reason{raw: "InternalServerError"}
 	// ReasonServiceUnavailable reports that APNs is unavailable.
-	ReasonServiceUnavailable Reason = "ServiceUnavailable"
+	ReasonServiceUnavailable = Reason{raw: "ServiceUnavailable"}
 	// ReasonShutdown reports that APNs is shutting down.
-	ReasonShutdown Reason = "Shutdown"
+	ReasonShutdown = Reason{raw: "Shutdown"}
 )
 
 // IsKnown reports whether r is one of the documented APNs error reasons.
@@ -130,14 +138,14 @@ func (r Reason) IsKnown() bool {
 // Raw returns the exact reason string decoded from the APNs response body (or
 // empty when missing or malformed).
 func (r Reason) Raw() string {
-	return string(r)
+	return r.raw
 }
 
 // String returns the reason name for known APNs reasons and `"Other([redacted])"`
 // for unknown or empty reasons.
 func (r Reason) String() string {
 	if r.IsKnown() {
-		return string(r)
+		return r.raw
 	}
 	return "Other([redacted])"
 }
@@ -157,7 +165,8 @@ func (r Reason) LogValue() slog.Value {
 	return slog.StringValue(r.String())
 }
 
-// MarshalText implements [encoding.TextMarshaler] without leaking unknown text.
+// MarshalText implements [encoding.TextMarshaler] without leaking unknown text,
+// including when [Reason] is used as a JSON map key.
 func (r Reason) MarshalText() ([]byte, error) {
 	return []byte(r.String()), nil
 }
@@ -191,7 +200,6 @@ type Rejection struct {
 func ParseRejection(statusCode int, apnsID string, body []byte) Rejection {
 	fallback := Rejection{
 		StatusCode: statusCode,
-		Reason:     "",
 		APNsID:     apnsID,
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
@@ -267,7 +275,7 @@ func ParseRejection(statusCode int, apnsID string, body []byte) Rejection {
 
 	return Rejection{
 		StatusCode: statusCode,
-		Reason:     Reason(reason),
+		Reason:     Reason{raw: reason},
 		Timestamp:  timestamp,
 		APNsID:     apnsID,
 	}
