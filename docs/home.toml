@@ -1,0 +1,71 @@
+tagline = "APNs HTTP/2 client with ES256 .p8 JWT signing, token caching, and Laravel channel."
+lead = "Sign Apple Push Notification service provider JWTs from PKCS#8 .p8 keys with the Go standard library, cache tokens for 50 minutes, validate payloads and headers before delivery, and send over HTTP/2."
+install = "go get github.com/bowerbird-si/laravel-go-apn"
+
+[[feature]]
+title = "Standard-library core"
+text = "The root `apn` package uses only the Go standard library (`crypto/ecdsa`, `crypto/x509`, `net/http` HTTP/2) with zero third-party dependencies and clean `GOARCH=386` builds."
+
+[[feature]]
+title = "ES256 .p8 JWT signing"
+text = "`Signer` enforces a single PKCS#8 P-256 `PRIVATE KEY` block and emits RFC 7515 compact JWS tokens with fixed 64-byte IEEE P1363 `(r || s)` signatures."
+
+[[feature]]
+title = "50-minute token cache"
+text = "`TokenCache` shares signed provider tokens across goroutines for 3,000 seconds by default (configurable between 1,200 and 3,540 seconds), recovering from clock rollbacks and supporting `Invalidate()`."
+
+[[feature]]
+title = "Hardened HTTP/2 client"
+text = "`Client` talks HTTP/2 to APNs Production or Sandbox with redirects disabled, 64 KiB response byte caps, strict HTTPS base URL validation, and redacted logging."
+
+[[feature]]
+title = "Laravel for Go 0.3 channel"
+text = "`laravelapn` installs `*Service` and the `\"apn\"` notification channel with `APNS_*` configuration, validated `Route`, and pre-send/pre-queue request checks."
+
+[[example]]
+title = "Sign a provider token and validate a request"
+text = "Generate a synthetic P-256 key, sign and cache an ES256 provider JWT, and validate a sandbox push request with zero external dependencies."
+lang = "go"
+code = """
+key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+if err != nil {
+	panic(err)
+}
+der, err := x509.MarshalPKCS8PrivateKey(key)
+if err != nil {
+	panic(err)
+}
+signer, err := apn.NewSignerFromPKCS8DER(der, "EXAMPLEKEY", "EXAMPLETEAM")
+if err != nil {
+	panic(err)
+}
+cache, err := apn.NewTokenCache(signer)
+if err != nil {
+	panic(err)
+}
+jwt, err := cache.Token()
+if err != nil {
+	panic(err)
+}
+req := apn.NewRequest(apn.NewAlertPayload("Example", "A new message").WithBadge(1))
+if err := req.Validate(); err != nil {
+	panic(err)
+}
+_ = jwt
+"""
+
+[[example]]
+title = "Send through the Laravel for Go channel"
+text = "Install `laravelapn.New()` in `laravel.Options.Packages` and dispatch validated `apn.Request` notifications."
+lang = "go"
+code = """
+opts := laravel.Options{
+	Packages: []laravel.Package{laravelapn.New()},
+}
+
+route, err := laravelapn.SingleRoute(deviceToken)
+if err != nil {
+	return err
+}
+return notification.Send(ctx, NewMessage{}, any(Device{Route: route}))
+"""

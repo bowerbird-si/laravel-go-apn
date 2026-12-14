@@ -18,23 +18,56 @@ go get github.com/bowerbird-si/laravel-go-apn
 package apn_test
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"fmt"
+	"strings"
 
-	"github.com/bowerbird-si/laravel-go-apn"
+	apn "github.com/bowerbird-si/laravel-go-apn"
 )
 
 // The quick start: the README shows this example, and CI runs it.
 func Example() {
-	fmt.Println(apn.Version != "")
-	// Output: true
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		panic(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		panic(err)
+	}
+	signer, err := apn.NewSignerFromPKCS8DER(der, "EXAMPLEKEY", "EXAMPLETEAM")
+	if err != nil {
+		panic(err)
+	}
+	cache, err := apn.NewTokenCache(signer)
+	if err != nil {
+		panic(err)
+	}
+	jwt, err := cache.Token()
+	if err != nil {
+		panic(err)
+	}
+	req := apn.NewRequest(apn.NewAlertPayload("Example", "A new message").WithBadge(1))
+	if err := req.Validate(); err != nil {
+		panic(err)
+	}
+	endpoint, err := apn.DeviceEndpoint(apn.EnvironmentSandbox, strings.Repeat("ab", 32))
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(strings.Count(jwt, "."), strings.HasPrefix(endpoint, "https://api.sandbox.push.apple.com/3/device/"))
+	// Output: 2 true
 }
 ```
 
-The same code is in [`example_test.go`](example_test.go); CI compiles it, and runs it when it has an `// Output:` line.
+The same code is in [`example_test.go`](example_test.go); CI compiles and runs it. See [`laravelapn/example_test.go`](laravelapn/example_test.go) for the Laravel for Go channel example.
 
 ## Installation and configuration
 
-See the [guide](https://github.com/bowerbird-si/laravel-go-apn/blob/main/docs/index.md).
+See the [getting started guide](docs/getting-started.md) for Laravel for Go `laravelapn` channel setup, [cookbook](docs/cookbook.md) for direct client usage and token pruning, [differences from the Rust package](docs/differences-from-rust.md) for the Go API comparison, and [security guide](docs/security.md) for `.p8` key and token hardening.
 
 ## Compatibility
 
@@ -45,7 +78,7 @@ See the [guide](https://github.com/bowerbird-si/laravel-go-apn/blob/main/docs/in
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-23 tests · 3 fuzz targets (counted by `kit readme`)
+24 tests · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
@@ -63,7 +96,7 @@ sure, open an issue first.
 
 ## Credits
 
-Built for Laravel for Go.
+Built for Laravel for Go. Implements Apple's [APNs HTTP/2 Provider API](https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns).
 
 ## Status and licence
 
