@@ -1,0 +1,6 @@
+go test fuzz v1
+[]byte("0")
+[]byte("-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----")
+string(" ")
+string("0")
+int64(-1)

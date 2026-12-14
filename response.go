@@ -1,0 +1,230 @@
+package apn
+
+import (
+	"encoding/json"
+	"fmt"
+	"log/slog"
+)
+
+// Response holds the identifiers returned by APNs for a successful HTTP 200 delivery.
+type Response struct {
+	// APNsID is the `apns-id` response header, if present.
+	APNsID string
+	// APNsUniqueID is the `apns-unique-id` response header, if present.
+	APNsUniqueID string
+}
+
+// Reason is an APNs error reason string from a non-200 response body.
+//
+// String, GoString, Format, and LogValue return the reason name for known APNs
+// reasons and redact unrecognized response text (`[redacted]`). Use
+// [Reason.Raw] when you explicitly need the unredacted wire string.
+type Reason string
+
+const (
+	// ReasonBadCollapseID reports an invalid collapse identifier.
+	ReasonBadCollapseID Reason = "BadCollapseId"
+	// ReasonBadDeviceToken reports an invalid device token.
+	ReasonBadDeviceToken Reason = "BadDeviceToken"
+	// ReasonBadExpirationDate reports an invalid expiry date.
+	ReasonBadExpirationDate Reason = "BadExpirationDate"
+	// ReasonBadMessageID reports an invalid APNs message identifier.
+	ReasonBadMessageID Reason = "BadMessageId"
+	// ReasonBadPriority reports an invalid delivery priority.
+	ReasonBadPriority Reason = "BadPriority"
+	// ReasonBadTopic reports an invalid topic.
+	ReasonBadTopic Reason = "BadTopic"
+	// ReasonDeviceTokenNotForTopic reports that the token does not match the topic.
+	ReasonDeviceTokenNotForTopic Reason = "DeviceTokenNotForTopic"
+	// ReasonDuplicateHeaders reports duplicate request headers.
+	ReasonDuplicateHeaders Reason = "DuplicateHeaders"
+	// ReasonIdleTimeout reports that the connection timed out while idle.
+	ReasonIdleTimeout Reason = "IdleTimeout"
+	// ReasonInvalidPushType reports an invalid push type.
+	ReasonInvalidPushType Reason = "InvalidPushType"
+	// ReasonMissingDeviceToken reports a missing device token.
+	ReasonMissingDeviceToken Reason = "MissingDeviceToken"
+	// ReasonMissingTopic reports a missing topic header.
+	ReasonMissingTopic Reason = "MissingTopic"
+	// ReasonPayloadEmpty reports an empty payload.
+	ReasonPayloadEmpty Reason = "PayloadEmpty"
+	// ReasonTopicDisallowed reports a forbidden topic for the credentials.
+	ReasonTopicDisallowed Reason = "TopicDisallowed"
+	// ReasonBadCertificate reports an invalid certificate.
+	ReasonBadCertificate Reason = "BadCertificate"
+	// ReasonBadCertificateEnvironment reports a certificate targeting another environment.
+	ReasonBadCertificateEnvironment Reason = "BadCertificateEnvironment"
+	// ReasonExpiredProviderToken reports an expired provider JWT.
+	ReasonExpiredProviderToken Reason = "ExpiredProviderToken"
+	// ReasonForbidden reports a forbidden request.
+	ReasonForbidden Reason = "Forbidden"
+	// ReasonInvalidProviderToken reports an invalid provider JWT.
+	ReasonInvalidProviderToken Reason = "InvalidProviderToken"
+	// ReasonMissingProviderToken reports a missing provider JWT.
+	ReasonMissingProviderToken Reason = "MissingProviderToken"
+	// ReasonBadPath reports an invalid request path.
+	ReasonBadPath Reason = "BadPath"
+	// ReasonMethodNotAllowed reports an invalid HTTP method.
+	ReasonMethodNotAllowed Reason = "MethodNotAllowed"
+	// ReasonExpiredToken reports an expired device token.
+	ReasonExpiredToken Reason = "ExpiredToken"
+	// ReasonUnregistered reports that the device token is no longer active for this topic.
+	ReasonUnregistered Reason = "Unregistered"
+	// ReasonPayloadTooLarge reports that the payload exceeded the provider limit.
+	ReasonPayloadTooLarge Reason = "PayloadTooLarge"
+	// ReasonTooManyProviderTokenUpdates reports that the provider JWT changed too frequently.
+	ReasonTooManyProviderTokenUpdates Reason = "TooManyProviderTokenUpdates"
+	// ReasonTooManyRequests reports rate limiting by APNs.
+	ReasonTooManyRequests Reason = "TooManyRequests"
+	// ReasonInternalServerError reports an internal APNs error.
+	ReasonInternalServerError Reason = "InternalServerError"
+	// ReasonServiceUnavailable reports that APNs is unavailable.
+	ReasonServiceUnavailable Reason = "ServiceUnavailable"
+	// ReasonShutdown reports that APNs is shutting down.
+	ReasonShutdown Reason = "Shutdown"
+)
+
+// IsKnown reports whether r is one of the documented APNs error reasons.
+func (r Reason) IsKnown() bool {
+	switch r {
+	case ReasonBadCollapseID,
+		ReasonBadDeviceToken,
+		ReasonBadExpirationDate,
+		ReasonBadMessageID,
+		ReasonBadPriority,
+		ReasonBadTopic,
+		ReasonDeviceTokenNotForTopic,
+		ReasonDuplicateHeaders,
+		ReasonIdleTimeout,
+		ReasonInvalidPushType,
+		ReasonMissingDeviceToken,
+		ReasonMissingTopic,
+		ReasonPayloadEmpty,
+		ReasonTopicDisallowed,
+		ReasonBadCertificate,
+		ReasonBadCertificateEnvironment,
+		ReasonExpiredProviderToken,
+		ReasonForbidden,
+		ReasonInvalidProviderToken,
+		ReasonMissingProviderToken,
+		ReasonBadPath,
+		ReasonMethodNotAllowed,
+		ReasonExpiredToken,
+		ReasonUnregistered,
+		ReasonPayloadTooLarge,
+		ReasonTooManyProviderTokenUpdates,
+		ReasonTooManyRequests,
+		ReasonInternalServerError,
+		ReasonServiceUnavailable,
+		ReasonShutdown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Raw returns the exact reason string decoded from the APNs response body (or
+// empty when missing or malformed).
+func (r Reason) Raw() string {
+	return string(r)
+}
+
+// String returns the reason name for known APNs reasons and `"Other([redacted])"`
+// for unknown or empty reasons.
+func (r Reason) String() string {
+	if r.IsKnown() {
+		return string(r)
+	}
+	return "Other([redacted])"
+}
+
+// GoString implements [fmt.GoStringer] without leaking unrecognized wire text.
+func (r Reason) GoString() string {
+	return r.String()
+}
+
+// Format implements [fmt.Formatter] so %v, %+v, %#v, and %s redact unknown text.
+func (r Reason) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte(r.String()))
+}
+
+// LogValue implements [slog.LogValuer] without leaking unrecognized wire text.
+func (r Reason) LogValue() slog.Value {
+	return slog.StringValue(r.String())
+}
+
+// Rejection holds the parsed details of a non-200 HTTP response from APNs.
+//
+// Formatting and logging redact unrecognized reasons and untrusted server
+// headers.
+type Rejection struct {
+	// StatusCode is the HTTP status code returned by APNs.
+	StatusCode int
+	// Reason is the APNs error reason, or an unknown/empty [Reason] when missing
+	// or malformed.
+	Reason Reason
+	// Timestamp is the Unix millisecond timestamp reported on `410 Unregistered`,
+	// indicating when APNs confirmed the device token was inactive.
+	Timestamp *uint64
+	// APNsID is the `apns-id` response header, if present.
+	APNsID string
+}
+
+// ParseRejection decodes a non-200 APNs response from its HTTP status code,
+// `apns-id` header, and bounded JSON body.
+func ParseRejection(statusCode int, apnsID string, body []byte) Rejection {
+	var parsed struct {
+		Reason    string  `json:"reason"`
+		Timestamp *uint64 `json:"timestamp"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return Rejection{
+			StatusCode: statusCode,
+			Reason:     "",
+			APNsID:     apnsID,
+		}
+	}
+	return Rejection{
+		StatusCode: statusCode,
+		Reason:     Reason(parsed.Reason),
+		Timestamp:  parsed.Timestamp,
+		APNsID:     apnsID,
+	}
+}
+
+// ShouldRemoveToken reports whether the device token should be considered for
+// removal for the topic and environment used in this request
+// ([ReasonBadDeviceToken], [ReasonUnregistered], or
+// [ReasonDeviceTokenNotForTopic]).
+//
+// For `410 Unregistered`, compare [Rejection.Timestamp] against your stored
+// registration timestamp before deleting so freshly re-registered tokens are
+// preserved.
+func (r Rejection) ShouldRemoveToken() bool {
+	switch r.Reason {
+	case ReasonBadDeviceToken, ReasonUnregistered, ReasonDeviceTokenNotForTopic:
+		return true
+	default:
+		return false
+	}
+}
+
+// String formats r safely without echoing unrecognized reasons or untrusted headers.
+func (r Rejection) String() string {
+	return fmt.Sprintf("apn.Rejection{StatusCode:%d, Reason:%s}", r.StatusCode, r.Reason.String())
+}
+
+// GoString implements [fmt.GoStringer] safely.
+func (r Rejection) GoString() string {
+	return r.String()
+}
+
+// Format implements [fmt.Formatter] safely.
+func (r Rejection) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte(r.String()))
+}
+
+// LogValue implements [slog.LogValuer] safely.
+func (r Rejection) LogValue() slog.Value {
+	return slog.StringValue(r.String())
+}

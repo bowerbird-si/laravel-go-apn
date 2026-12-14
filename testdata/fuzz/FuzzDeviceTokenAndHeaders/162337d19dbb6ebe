@@ -1,0 +1,6 @@
+go test fuzz v1
+string("abababababababababababababababababababababababababababababababab")
+string("com.example.app")
+string("01234567-89ab-cdef-0123-456789\x00bcdef")
+string("collapse-1")
+string("sandbox")

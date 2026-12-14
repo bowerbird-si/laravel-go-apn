@@ -1,0 +1,6 @@
+go test fuzz v1
+string("a9000bababababababababababababababababababababababababababababab")
+string("com.examp\xd1\xd1\xd1\xd1le.app")
+string("01234567-89ab-cdef-0123-456789abcdef")
+string("collapse-1")
+string("sandbox")
