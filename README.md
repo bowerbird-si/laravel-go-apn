@@ -1,12 +1,10 @@
 # laravel-go-apn
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-apn/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-apn/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/laravel-go-apn/blob/main/docs/index.md) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-apn/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-apn/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![Go reference](https://img.shields.io/badge/pkg.go.dev-reference-blue?style=flat&logo=go)](https://pkg.go.dev/github.com/bowerbird-si/laravel-go-apn) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://oss.bowerbird.si/go-apn/) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
 Apple Push Notification service (APNs) HTTP/2 client with ES256 `.p8` JWT signing, a 50-minute provider token cache, pre-send payload and header validation, typed APNs rejection handling, and a Laravel for Go 0.3 notification channel (`laravelapn`).
-
-**Status:** in development, not released yet.
 
 ## Quick start
 
