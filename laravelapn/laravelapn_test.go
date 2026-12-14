@@ -235,13 +235,15 @@ func TestEnvironmentBootAndConfigRedaction(t *testing.T) {
 		t.Fatalf("production missing creds: got %v", err)
 	}
 
-	// Invalid APNS_BASE_URL stops boot in every environment.
-	if _, err := laravel.New(laravel.Options{
-		Config:   laraveltest.Config(),
-		Env:      config.NewEnv(map[string]string{"APNS_BASE_URL": "http://example.test"}),
-		Packages: []laravel.Package{laravelapn.New()},
-	}); !errors.Is(err, apn.ErrInvalidBaseURL) {
-		t.Fatalf("invalid APNS_BASE_URL: got %v", err)
+	// Invalid APNS_BASE_URL (including invalid port :0) stops boot in every environment.
+	for _, badBaseURL := range []string{"http://example.test", "https://example.test:0", "https://example.test:70000"} {
+		if _, err := laravel.New(laravel.Options{
+			Config:   laraveltest.Config(),
+			Env:      config.NewEnv(map[string]string{"APNS_BASE_URL": badBaseURL}),
+			Packages: []laravel.Package{laravelapn.New()},
+		}); !errors.Is(err, apn.ErrInvalidBaseURL) {
+			t.Fatalf("invalid APNS_BASE_URL %q: got %v", badBaseURL, err)
+		}
 	}
 
 	// Valid key file boots cleanly in production.
@@ -281,5 +283,61 @@ func TestEnvironmentBootAndConfigRedaction(t *testing.T) {
 		if strings.Contains(dump, secret) {
 			t.Fatalf("Config formatting leaked %q: %s", secret, dump)
 		}
+	}
+}
+
+func TestMultiDevicePartialFailureAttemptsRemainingTokensAndReturnsFirstError(t *testing.T) {
+	t.Parallel()
+
+	var attempts atomic.Int64
+	srv := startH2CServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		prefix := r.URL.Path[len("/3/device/") : len("/3/device/")+2]
+		switch prefix {
+		case "aa":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"reason":"BadDeviceToken"}`))
+		case "bb":
+			w.WriteHeader(http.StatusGone)
+			_, _ = w.Write([]byte(`{"reason":"Unregistered","timestamp":1000}`))
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+
+	der, _ := syntheticPEM(t)
+	signer, err := apn.NewSignerFromPKCS8DER(der, "EXAMPLEKEY", "EXAMPLETEAM")
+	if err != nil {
+		t.Fatalf("signer: %v", err)
+	}
+	client, err := apn.NewClient(signer, "com.example.app", apn.WithInsecureLoopbackBaseURL(srv.URL))
+	if err != nil {
+		t.Fatalf("client: %v", err)
+	}
+
+	app := laraveltest.New(t, laravel.Options{
+		Packages: []laravel.Package{
+			laravelapn.New(func(cfg *laravelapn.Config) {
+				cfg.Client = client
+			}),
+		},
+	})
+
+	tok1, _ := apn.NewDeviceToken(strings.Repeat("aa", 32))
+	tok2, _ := apn.NewDeviceToken(strings.Repeat("bb", 32))
+	tok3, _ := apn.NewDeviceToken(strings.Repeat("cc", 32))
+	route, err := laravelapn.NewRoute(tok1, tok2, tok3)
+	if err != nil {
+		t.Fatalf("NewRoute: %v", err)
+	}
+
+	req := apn.NewRequest(apn.NewAlertPayload("Example", "Partial failure"))
+	err = notification.Send(app.Context(), exampleNotification{req: req}, any(device{route: route}))
+	var rejErr *apn.RejectionError
+	if !errors.As(err, &rejErr) || rejErr.Rejection.Reason != apn.ReasonBadDeviceToken {
+		t.Fatalf("expected first rejection (BadDeviceToken), got %v", err)
+	}
+	if attempts.Load() != 3 {
+		t.Fatalf("expected all 3 device tokens to be attempted, got %d", attempts.Load())
 	}
 }

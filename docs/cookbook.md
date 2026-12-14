@@ -128,6 +128,10 @@ package app_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -136,8 +140,24 @@ import (
 	apn "github.com/bowerbird-si/laravel-go-apn"
 )
 
-func testLoopbackH2C(t *testing.T, signer *apn.Signer) {
+func testLoopbackH2C(t *testing.T, signer *apn.Signer, pub *ecdsa.PublicKey) {
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jwt, ok := strings.CutPrefix(r.Header.Get("authorization"), "bearer ")
+		if !ok {
+			t.Errorf("missing bearer authorization header")
+		} else if parts := strings.Split(jwt, "."); len(parts) == 3 {
+			sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+			if err != nil || len(sig) != 64 {
+				t.Errorf("invalid ES256 signature")
+			} else {
+				digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+				rInt := new(big.Int).SetBytes(sig[:32])
+				sInt := new(big.Int).SetBytes(sig[32:])
+				if !ecdsa.Verify(pub, digest[:], rInt, sInt) {
+					t.Errorf("ES256 signature verification failed")
+				}
+			}
+		}
 		w.Header().Set("apns-id", "01234567-89ab-cdef-0123-456789abcdef")
 		w.WriteHeader(http.StatusOK)
 	}))

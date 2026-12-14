@@ -336,7 +336,7 @@ func (p *Payload) UnmarshalJSON(data []byte) error {
 			if err := dec.Decode(&rawAPS); err != nil {
 				return err
 			}
-			if err := json.Unmarshal(rawAPS, &aps); err != nil {
+			if err := unmarshalStrictAPS(rawAPS, &aps); err != nil {
 				return err
 			}
 			seenAPS = true
@@ -376,5 +376,217 @@ func checkRelevanceScore(score float64) error {
 	if math.IsNaN(score) || math.IsInf(score, 0) || score < 0.0 || score > 1.0 {
 		return ErrInvalidRelevanceScore
 	}
+	return nil
+}
+
+func unmarshalStrictAPS(data []byte, out *ApsDictionary) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return errors.New("apn: aps must be a JSON object")
+	}
+
+	var aps ApsDictionary
+	seen := make(map[string]struct{})
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return errors.New("apn: aps key must be a string")
+		}
+		if _, dup := seen[key]; dup {
+			return errors.New("apn: duplicate aps key")
+		}
+		seen[key] = struct{}{}
+
+		var rawVal json.RawMessage
+		if err := dec.Decode(&rawVal); err != nil {
+			return err
+		}
+		trimmed := bytes.TrimSpace(rawVal)
+		switch key {
+		case "alert":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var alert Alert
+			if err := unmarshalStrictAlert(rawVal, &alert); err != nil {
+				return err
+			}
+			aps.Alert = &alert
+		case "badge":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var v uint32
+			if err := json.Unmarshal(rawVal, &v); err != nil {
+				return err
+			}
+			aps.Badge = &v
+		case "sound":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var v string
+			if err := json.Unmarshal(rawVal, &v); err != nil {
+				return err
+			}
+			aps.Sound = &v
+		case "thread-id":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var v string
+			if err := json.Unmarshal(rawVal, &v); err != nil {
+				return err
+			}
+			aps.ThreadID = &v
+		case "category":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var v string
+			if err := json.Unmarshal(rawVal, &v); err != nil {
+				return err
+			}
+			aps.Category = &v
+		case "mutable-content":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var v uint8
+			if err := json.Unmarshal(rawVal, &v); err != nil {
+				return err
+			}
+			aps.MutableContent = &v
+		case "content-available":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var v uint8
+			if err := json.Unmarshal(rawVal, &v); err != nil {
+				return err
+			}
+			aps.ContentAvailable = &v
+		case "interruption-level":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var v string
+			if err := json.Unmarshal(rawVal, &v); err != nil {
+				return err
+			}
+			aps.InterruptionLevel = &v
+		case "relevance-score":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var v float64
+			if err := json.Unmarshal(rawVal, &v); err != nil {
+				return err
+			}
+			aps.RelevanceScore = &v
+		default:
+			// Ignore unknown aps keys cleanly without case-folding onto recognized fields.
+		}
+	}
+
+	endTok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if endDelim, ok := endTok.(json.Delim); !ok || endDelim != '}' {
+		return errors.New("apn: expected closing brace for aps")
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("apn: trailing data after aps JSON")
+	}
+
+	*out = aps
+	return nil
+}
+
+func unmarshalStrictAlert(data []byte, out *Alert) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return errors.New("apn: alert must be a JSON object")
+	}
+
+	var alert Alert
+	seen := make(map[string]struct{})
+	seenTitle := false
+	seenBody := false
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return errors.New("apn: alert key must be a string")
+		}
+		if _, dup := seen[key]; dup {
+			return errors.New("apn: duplicate alert key")
+		}
+		seen[key] = struct{}{}
+
+		var rawVal json.RawMessage
+		if err := dec.Decode(&rawVal); err != nil {
+			return err
+		}
+		trimmed := bytes.TrimSpace(rawVal)
+		switch key {
+		case "title":
+			if bytes.Equal(trimmed, []byte("null")) {
+				return errors.New("apn: alert title must be a string")
+			}
+			if err := json.Unmarshal(rawVal, &alert.Title); err != nil {
+				return err
+			}
+			seenTitle = true
+		case "body":
+			if bytes.Equal(trimmed, []byte("null")) {
+				return errors.New("apn: alert body must be a string")
+			}
+			if err := json.Unmarshal(rawVal, &alert.Body); err != nil {
+				return err
+			}
+			seenBody = true
+		case "subtitle":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			if err := json.Unmarshal(rawVal, &alert.Subtitle); err != nil {
+				return err
+			}
+		}
+	}
+
+	endTok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if endDelim, ok := endTok.(json.Delim); !ok || endDelim != '}' {
+		return errors.New("apn: expected closing brace for alert")
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("apn: trailing data after alert JSON")
+	}
+	if !seenTitle || !seenBody {
+		return errors.New("apn: alert requires title and body")
+	}
+	*out = alert
 	return nil
 }

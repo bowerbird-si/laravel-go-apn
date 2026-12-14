@@ -1,8 +1,11 @@
 package apn
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 )
 
@@ -16,9 +19,10 @@ type Response struct {
 
 // Reason is an APNs error reason string from a non-200 response body.
 //
-// String, GoString, Format, and LogValue return the reason name for known APNs
-// reasons and redact unrecognized response text (`[redacted]`). Use
-// [Reason.Raw] when you explicitly need the unredacted wire string.
+// String, GoString, Format, LogValue, MarshalText, and MarshalJSON return the
+// reason name for known APNs reasons and redact unrecognized response text
+// (`Other([redacted])`). Use [Reason.Raw] when you explicitly need the
+// unredacted wire string.
 type Reason string
 
 const (
@@ -153,10 +157,20 @@ func (r Reason) LogValue() slog.Value {
 	return slog.StringValue(r.String())
 }
 
+// MarshalText implements [encoding.TextMarshaler] without leaking unknown text.
+func (r Reason) MarshalText() ([]byte, error) {
+	return []byte(r.String()), nil
+}
+
+// MarshalJSON implements [json.Marshaler] without leaking unrecognized wire text.
+func (r Reason) MarshalJSON() ([]byte, error) {
+	return json.Marshal(r.String())
+}
+
 // Rejection holds the parsed details of a non-200 HTTP response from APNs.
 //
-// Formatting and logging redact unrecognized reasons and untrusted server
-// headers.
+// Formatting, logging, and JSON/text marshaling redact unrecognized reasons
+// and omit untrusted server headers.
 type Rejection struct {
 	// StatusCode is the HTTP status code returned by APNs.
 	StatusCode int
@@ -171,23 +185,90 @@ type Rejection struct {
 }
 
 // ParseRejection decodes a non-200 APNs response from its HTTP status code,
-// `apns-id` header, and bounded JSON body.
+// `apns-id` header, and bounded JSON body. It requires an unambiguous JSON
+// object with exact case-sensitive `reason` and `timestamp` fields and rejects
+// duplicate recognized fields so malformed bodies cannot trigger token removal.
 func ParseRejection(statusCode int, apnsID string, body []byte) Rejection {
-	var parsed struct {
-		Reason    string  `json:"reason"`
-		Timestamp *uint64 `json:"timestamp"`
+	fallback := Rejection{
+		StatusCode: statusCode,
+		Reason:     "",
+		APNsID:     apnsID,
 	}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return Rejection{
-			StatusCode: statusCode,
-			Reason:     "",
-			APNsID:     apnsID,
+	dec := json.NewDecoder(bytes.NewReader(body))
+	tok, err := dec.Token()
+	if err != nil {
+		return fallback
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return fallback
+	}
+
+	var reason string
+	var timestamp *uint64
+	seenReason := false
+	seenTimestamp := false
+
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return fallback
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return fallback
+		}
+		var rawVal json.RawMessage
+		if err := dec.Decode(&rawVal); err != nil {
+			return fallback
+		}
+		switch key {
+		case "reason":
+			if seenReason {
+				return fallback
+			}
+			seenReason = true
+			if bytes.Equal(bytes.TrimSpace(rawVal), []byte("null")) {
+				continue
+			}
+			var s string
+			if err := json.Unmarshal(rawVal, &s); err != nil {
+				return fallback
+			}
+			reason = s
+		case "timestamp":
+			if seenTimestamp {
+				return fallback
+			}
+			seenTimestamp = true
+			if bytes.Equal(bytes.TrimSpace(rawVal), []byte("null")) {
+				continue
+			}
+			var ts uint64
+			if err := json.Unmarshal(rawVal, &ts); err != nil {
+				return fallback
+			}
+			timestamp = &ts
+		default:
+			// Ignore unrecognized APNs fields cleanly.
 		}
 	}
+
+	endTok, err := dec.Token()
+	if err != nil {
+		return fallback
+	}
+	if endDelim, ok := endTok.(json.Delim); !ok || endDelim != '}' {
+		return fallback
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return fallback
+	}
+
 	return Rejection{
 		StatusCode: statusCode,
-		Reason:     Reason(parsed.Reason),
-		Timestamp:  parsed.Timestamp,
+		Reason:     Reason(reason),
+		Timestamp:  timestamp,
 		APNsID:     apnsID,
 	}
 }
@@ -227,4 +308,23 @@ func (r Rejection) Format(f fmt.State, _ rune) {
 // LogValue implements [slog.LogValuer] safely.
 func (r Rejection) LogValue() slog.Value {
 	return slog.StringValue(r.String())
+}
+
+// MarshalText implements [encoding.TextMarshaler] safely.
+func (r Rejection) MarshalText() ([]byte, error) {
+	return []byte(r.String()), nil
+}
+
+// MarshalJSON implements [json.Marshaler] with redacted reason text and without
+// untrusted server headers.
+func (r Rejection) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		StatusCode int     `json:"status_code"`
+		Reason     string  `json:"reason"`
+		Timestamp  *uint64 `json:"timestamp,omitempty"`
+	}{
+		StatusCode: r.StatusCode,
+		Reason:     r.Reason.String(),
+		Timestamp:  r.Timestamp,
+	})
 }

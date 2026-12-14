@@ -2,7 +2,14 @@ package laravelapn_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"errors"
+	"math/big"
 	"net/http"
 	"strings"
 	"testing"
@@ -41,12 +48,41 @@ func TestCookbookRecipes(t *testing.T) {
 		t.Fatalf("standalone client: %v", err)
 	}
 
-	// 3. Direct send + pruning recipe against h2c loopback server.
-	srv := startH2CServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	// 3. Direct send + pruning recipe against h2c loopback server, verifying ES256 signature.
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatalf("marshal key: %v", err)
+	}
+	verifiedSigner, err := apn.NewSignerFromPKCS8DER(der, "EXAMPLEKEY", "EXAMPLETEAM")
+	if err != nil {
+		t.Fatalf("verifiedSigner: %v", err)
+	}
+
+	srv := startH2CServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jwt, ok := strings.CutPrefix(r.Header.Get("authorization"), "bearer ")
+		if !ok {
+			t.Errorf("missing bearer authorization")
+		} else if parts := strings.Split(jwt, "."); len(parts) == 3 {
+			sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+			if err != nil || len(sig) != 64 {
+				t.Errorf("invalid ES256 signature")
+			} else {
+				digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+				rInt := new(big.Int).SetBytes(sig[:32])
+				sInt := new(big.Int).SetBytes(sig[32:])
+				if !ecdsa.Verify(&key.PublicKey, digest[:], rInt, sInt) {
+					t.Errorf("ES256 signature verification failed")
+				}
+			}
+		}
 		w.WriteHeader(http.StatusGone)
 		_, _ = w.Write([]byte(`{"reason":"Unregistered","timestamp":2000}`))
 	}))
-	client, err := apn.NewClient(signer, "com.example.app", apn.WithInsecureLoopbackBaseURL(srv.URL))
+	client, err := apn.NewClient(verifiedSigner, "com.example.app", apn.WithInsecureLoopbackBaseURL(srv.URL))
 	if err != nil {
 		t.Fatalf("loopback client: %v", err)
 	}

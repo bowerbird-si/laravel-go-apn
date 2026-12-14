@@ -153,6 +153,16 @@ func TestPEMAndDERSignValidCompactES256(t *testing.T) {
 		}
 	}
 
+	// Reject trailing bytes inside DER and inside a single PEM block.
+	trailingDER := append(append([]byte(nil), der...), 0x05, 0x00)
+	if _, err := apn.NewSignerFromPKCS8DER(trailingDER, "EXAMPLEKEY", "EXAMPLETEAM"); !errors.Is(err, apn.ErrInvalidPrivateKey) {
+		t.Fatalf("expected ErrInvalidPrivateKey for trailing DER bytes, got %v", err)
+	}
+	trailingPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: trailingDER})
+	if _, err := apn.NewSignerFromPKCS8PEM(trailingPEM, "EXAMPLEKEY", "EXAMPLETEAM"); !errors.Is(err, apn.ErrInvalidPrivateKey) {
+		t.Fatalf("expected ErrInvalidPrivateKey for trailing DER bytes inside PEM, got %v", err)
+	}
+
 	// Reject non-P256 keys (P-384 and RSA) and SEC1 EC keys.
 	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
@@ -664,8 +674,58 @@ func TestValidatesTransportConfiguration(t *testing.T) {
 	if _, err := apn.NewClient(s, "com.example.app", apn.WithMaxResponseBytes(0)); !errors.Is(err, apn.ErrInvalidResponseLimit) {
 		t.Fatalf("expected ErrInvalidResponseLimit, got %v", err)
 	}
+	if int64(math.MaxInt) == math.MaxInt64 {
+		if _, err := apn.NewClient(s, "com.example.app", apn.WithMaxResponseBytes(math.MaxInt)); !errors.Is(err, apn.ErrInvalidResponseLimit) {
+			t.Fatalf("expected ErrInvalidResponseLimit for MaxInt, got %v", err)
+		}
+	}
 	if _, err := apn.NewClient(s, "com.example.app", apn.WithTokenTTL(3600*time.Second)); !errors.Is(err, apn.ErrInvalidTokenTTL) {
 		t.Fatalf("expected ErrInvalidTokenTTL, got %v", err)
+	}
+}
+
+func TestStrictJSONParsingForRejectionPayloadAndRequest(t *testing.T) {
+	t.Parallel()
+
+	// Rejection parser rejects duplicate or case-folded fields so malformed JSON
+	// never triggers ShouldRemoveToken().
+	for _, body := range []string{
+		`{"reason":"Other","reason":"BadDeviceToken"}`,
+		`{"REASON":"BadDeviceToken"}`,
+		`{"Reason":"Unregistered"}`,
+		`{"reason":"Unregistered","timestamp":1,"timestamp":2}`,
+		`{"reason":"Unregistered"} trailing`,
+		`["BadDeviceToken"]`,
+	} {
+		rej := apn.ParseRejection(400, "id", []byte(body))
+		if rej.ShouldRemoveToken() || rej.Reason != "" || rej.Timestamp != nil {
+			t.Fatalf("body %s: expected fallback unknown rejection, got %+v", body, rej)
+		}
+	}
+
+	// Request/Payload strict decoding rejects missing/null payload, null aps,
+	// and case-folded nested fields attempting to erase sound.
+	for _, badReq := range []string{
+		`{}`,
+		`null`,
+		`{"payload":null}`,
+		`{"payload":{"aps":null}}`,
+		`{"payload":{"aps":{"alert":{"title":"T","body":"B"}}},"payload":{"aps":{}}}`,
+	} {
+		var req apn.Request
+		if err := json.Unmarshal([]byte(badReq), &req); err == nil {
+			t.Fatalf("expected Request unmarshal error for %s", badReq)
+		}
+	}
+
+	// Case-folded "SOUND":null must NOT erase "sound":"default".
+	var bgReq apn.Request
+	raw := `{"push_type":"background","payload":{"aps":{"content-available":1,"sound":"default","SOUND":null}}}`
+	if err := json.Unmarshal([]byte(raw), &bgReq); err != nil {
+		t.Fatalf("unmarshal case-folded test: %v", err)
+	}
+	if err := bgReq.Validate(); !errors.Is(err, apn.ErrInvalidRequest) {
+		t.Fatalf("expected background validation to reject payload with sound still set, got %v", err)
 	}
 }
 
@@ -702,18 +762,43 @@ func TestRedactionOmitsCredentialsEverywhere(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(&logBuf, nil))
 	logger.Info("redaction check",
 		"signer", s,
+		"signer_val", *s,
 		"cache", cache,
+		"cache_val", *cache,
 		"client", client,
+		"client_val", *client,
+		"reason", rejErr.Rejection.Reason,
 		"rejection", rejErr.Rejection,
 		"error", rejErr,
 	)
 
+	reasonJSON, _ := json.Marshal(rejErr.Rejection.Reason)
+	rejectionJSON, _ := json.Marshal(rejErr.Rejection)
+	rejErrJSON, _ := json.Marshal(rejErr)
+	rejErrValJSON, _ := json.Marshal(*rejErr)
+	cacheJSON, _ := json.Marshal(cache)
+	cacheValJSON, _ := json.Marshal(*cache)
+	signerJSON, _ := json.Marshal(s)
+	clientJSON, _ := json.Marshal(client)
+
 	outputs := []string{
 		fmt.Sprintf("%v %+v %#v %s", s, s, s, s),
+		fmt.Sprintf("%v %+v %#v %s", *s, *s, *s, *s),
 		fmt.Sprintf("%v %+v %#v %s", cache, cache, cache, cache),
+		fmt.Sprintf("%v %+v %#v %s", *cache, *cache, *cache, *cache),
 		fmt.Sprintf("%v %+v %#v %s", client, client, client, client),
+		fmt.Sprintf("%v %+v %#v %s", *client, *client, *client, *client),
 		fmt.Sprintf("%v %+v %#v %s", rejErr, rejErr, rejErr, rejErr),
+		fmt.Sprintf("%v %+v %#v %s", *rejErr, *rejErr, *rejErr, *rejErr),
 		fmt.Sprintf("%v %+v %#v %s", rejErr.Rejection, rejErr.Rejection, rejErr.Rejection, rejErr.Rejection),
+		string(reasonJSON),
+		string(rejectionJSON),
+		string(rejErrJSON),
+		string(rejErrValJSON),
+		string(cacheJSON),
+		string(cacheValJSON),
+		string(signerJSON),
+		string(clientJSON),
 		logBuf.String(),
 	}
 	for _, out := range outputs {

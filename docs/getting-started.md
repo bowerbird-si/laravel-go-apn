@@ -17,7 +17,7 @@ The root `apn` package imports only the Go standard library (`crypto/ecdsa`, `cr
 
 ## Send a push notification directly with `apn`
 
-Load your PKCS#8 `.p8` key with `apn.NewSignerFromPKCS8PEM` (or `apn.NewSignerFromPKCS8DER`), create one shared `*apn.Client` for your application, and call `Send`:
+Load your PKCS#8 `.p8` key with `apn.NewSignerFromPKCS8PEM` (or `apn.NewSignerFromPKCS8DER`), build one shared `*apn.Client` at application startup so provider JWTs are reused across requests, and call `Send`:
 
 ```go
 package main
@@ -29,21 +29,21 @@ import (
 	apn "github.com/bowerbird-si/laravel-go-apn"
 )
 
-func sendPush(ctx context.Context, pemPath, deviceToken string) error {
+func newSharedClient(pemPath string) (*apn.Client, error) {
 	pemBytes, err := os.ReadFile(pemPath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	signer, err := apn.NewSignerFromPKCS8PEM(pemBytes, "EXAMPLEKEY", "EXAMPLETEAM")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	client, err := apn.NewClient(signer, "com.example.app", apn.WithEnvironment(apn.EnvironmentSandbox))
-	if err != nil {
-		return err
-	}
+	return apn.NewClient(signer, "com.example.app", apn.WithEnvironment(apn.EnvironmentSandbox))
+}
+
+func sendPush(ctx context.Context, client *apn.Client, deviceToken string) error {
 	req := apn.NewRequest(apn.NewAlertPayload("Example", "A new message").WithBadge(1))
-	_, err = client.Send(ctx, deviceToken, req)
+	_, err := client.Send(ctx, deviceToken, req)
 	return err
 }
 ```

@@ -72,8 +72,10 @@ func buildService(cfg Config, env config.Environment) (*Service, error) {
 	if cfg.TokenTTL < apn.MinTokenTTL || cfg.TokenTTL > apn.MaxTokenTTL || cfg.TokenTTL%time.Second != 0 {
 		return nil, apn.ErrInvalidTokenTTL
 	}
-	if cfg.BaseURL != "" && !isLikelyValidHTTPSURL(cfg.BaseURL) {
-		return nil, apn.ErrInvalidBaseURL
+	if cfg.BaseURL != "" {
+		if err := apn.ValidateBaseURL(cfg.BaseURL); err != nil {
+			return nil, err
+		}
 	}
 
 	pemBytes, hasKey, keyErr := cfg.loadPrivateKeyPEM()
@@ -115,39 +117,4 @@ func buildService(cfg Config, env config.Environment) (*Service, error) {
 		return nil, err
 	}
 	return &Service{client: client}, nil
-}
-
-func isLikelyValidHTTPSURL(raw string) bool {
-	if len(raw) < len("https://a") {
-		return false
-	}
-	if raw[0] != 'h' && raw[0] != 'H' {
-		return false
-	}
-	scheme := raw[:8]
-	if !(scheme == "https://" || (len(raw) >= 8 && (raw[0] == 'h' || raw[0] == 'H') &&
-		(raw[1] == 't' || raw[1] == 'T') &&
-		(raw[2] == 't' || raw[2] == 'T') &&
-		(raw[3] == 'p' || raw[3] == 'P') &&
-		(raw[4] == 's' || raw[4] == 'S') &&
-		raw[5:8] == "://")) {
-		return false
-	}
-	for i := range len(raw) {
-		b := raw[i]
-		if b < 0x20 || b == 0x7f || b == ' ' || b == '?' || b == '#' || b == '\\' {
-			return false
-		}
-	}
-	rest := raw[8:]
-	for i := range len(rest) {
-		if rest[i] == '/' {
-			rest = rest[:i]
-			break
-		}
-		if rest[i] == '@' {
-			return false
-		}
-	}
-	return rest != ""
 }

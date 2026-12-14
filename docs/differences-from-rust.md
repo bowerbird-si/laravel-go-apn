@@ -37,3 +37,12 @@
 
 7. **Context propagation on `Client.Send`.**
    `Client.Send(ctx, deviceToken, req)` accepts a `context.Context` for request cancellation and deadline propagation. When the context ends during transport, the returned error wraps both `ErrTransportFailed` and `ctx.Err()` without revealing request URLs or credentials.
+
+8. **Empty optional string fields on `Request` and `Alert`.**
+   In Rust, `topic`, `apns_id`, `collapse_id`, and `subtitle` are `Option<String>` (distinguishing `None` from `Some("")`). In Go, these fields are plain `string` where `""` means omitted (`omitempty`). Only `Expiration` and `Priority` use pointers so `0` expiry and unset priority remain distinct.
+
+9. **JSON encoding and byte counting.**
+   `Payload.JSONBytes` uses Go's `encoding/json` with `SetEscapeHTML(false)` so `<`, `>`, and `&` are not expanded into `\u003c` sequences, keeping serialized UTF-8 byte counts aligned with Rust's `serde_json`. Floating-point formatting (such as `relevance-score`) follows Go's `encoding/json` number formatting.
+
+10. **Base URL path prefix handling.**
+    When constructing `/3/device/<token>` under a custom `WithBaseURL` path prefix, Go operates on the decoded `url.URL.Path` (clearing `RawPath`). Percent-encoded slashes such as `%2F` in a custom base URL path are decoded into path separators rather than preserved as literal `%2F` segments.

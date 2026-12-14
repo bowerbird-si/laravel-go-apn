@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -27,7 +31,8 @@ const (
 // Client is an HTTP/2 APNs provider client. It is safe for concurrent use and
 // shares its HTTP/2 connection pool and provider [TokenCache] across goroutines.
 //
-// String, GoString, Format, and LogValue omit credentials, tokens, and URLs.
+// String, GoString, Format, LogValue, MarshalText, and MarshalJSON omit
+// credentials, tokens, and URLs on both pointer and value receivers.
 type Client struct {
 	http             *http.Client
 	baseURL          *url.URL
@@ -48,6 +53,7 @@ type clientConfig struct {
 	timeout          time.Duration
 	connectTimeout   time.Duration
 	maxResponseBytes int
+	tlsRootCAs       *x509.CertPool
 }
 
 // WithEnvironment selects [EnvironmentProduction] or [EnvironmentSandbox]. An
@@ -106,15 +112,22 @@ func WithConnectTimeout(timeout time.Duration) ClientOption {
 }
 
 // WithMaxResponseBytes sets the maximum number of response body bytes to read
-// for both 200 and error responses. Must be greater than zero.
+// for both 200 and error responses. Must be positive and less than math.MaxInt64.
 func WithMaxResponseBytes(maxBytes int) ClientOption {
 	return func(cfg *clientConfig) {
 		cfg.maxResponseBytes = maxBytes
 	}
 }
 
+// ValidateBaseURL validates an HTTPS APNs base URL against the same transport
+// policy enforced by [WithBaseURL].
+func ValidateBaseURL(rawURL string) error {
+	_, err := parseBaseURL(rawURL, false)
+	return err
+}
+
 // NewClient validates options and constructs an HTTP/2 [Client] with HTTP
-// redirects disabled.
+// redirects disabled and strict HTTP/2 ALPN enforcement on TLS origins.
 func NewClient(signer *Signer, defaultTopic string, opts ...ClientOption) (*Client, error) {
 	if signer == nil || signer.key == nil {
 		return nil, ErrInvalidPrivateKey
@@ -136,7 +149,7 @@ func NewClient(signer *Signer, defaultTopic string, opts ...ClientOption) (*Clie
 		}
 	}
 
-	if cfg.maxResponseBytes <= 0 {
+	if cfg.maxResponseBytes <= 0 || int64(cfg.maxResponseBytes) == math.MaxInt64 {
 		return nil, ErrInvalidResponseLimit
 	}
 	if cfg.timeout <= 0 || cfg.connectTimeout <= 0 {
@@ -202,6 +215,14 @@ func NewClient(signer *Signer, defaultTopic string, opts ...ClientOption) (*Clie
 		transport.DialContext = dialer.DialContext
 		transport.TLSClientConfig = &tls.Config{
 			MinVersion: tls.VersionTLS12,
+			NextProtos: []string{"h2"},
+			RootCAs:    cfg.tlsRootCAs,
+			VerifyConnection: func(cs tls.ConnectionState) error {
+				if cs.NegotiatedProtocol != "h2" {
+					return errors.New("apn: TLS peer did not negotiate HTTP/2 (h2)")
+				}
+				return nil
+			},
 		}
 	}
 
@@ -306,26 +327,33 @@ func (c *Client) InvalidateToken() {
 }
 
 // String formats c safely without exposing credentials, tokens, or URLs.
-func (c *Client) String() string {
-	if c == nil {
-		return "<nil>"
-	}
+func (c Client) String() string {
 	return fmt.Sprintf("apn.Client{MaxResponseBytes:%d}", c.maxResponseBytes)
 }
 
 // GoString implements [fmt.GoStringer] without exposing secrets or URLs.
-func (c *Client) GoString() string {
+func (c Client) GoString() string {
 	return c.String()
 }
 
 // Format implements [fmt.Formatter] so %v, %+v, %#v, and %s omit secrets and URLs.
-func (c *Client) Format(f fmt.State, _ rune) {
+func (c Client) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte(c.String()))
 }
 
 // LogValue implements [slog.LogValuer] without exposing secrets or URLs.
-func (c *Client) LogValue() slog.Value {
+func (c Client) LogValue() slog.Value {
 	return slog.StringValue(c.String())
+}
+
+// MarshalText implements [encoding.TextMarshaler] safely.
+func (c Client) MarshalText() ([]byte, error) {
+	return []byte(c.String()), nil
+}
+
+// MarshalJSON implements [json.Marshaler] safely.
+func (c Client) MarshalJSON() ([]byte, error) {
+	return json.Marshal(c.String())
 }
 
 func parseBaseURL(raw string, loopback bool) (*url.URL, error) {

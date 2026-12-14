@@ -1,6 +1,7 @@
 package apn
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,7 +15,8 @@ import (
 // upstream response bodies.
 var (
 	// ErrInvalidPrivateKey reports that the supplied PKCS#8 PEM or DER key is
-	// malformed, contains extra PEM blocks, or is not an ECDSA P-256 private key.
+	// malformed, contains extra PEM blocks or trailing DER bytes, or is not an
+	// ECDSA P-256 private key.
 	ErrInvalidPrivateKey = errors.New("apn: invalid P-256 PKCS#8 private key")
 
 	// ErrInvalidIdentifier reports that a signing identifier (key_id or team_id)
@@ -44,7 +46,8 @@ var (
 	// ErrInvalidBaseURL reports a base URL that violates the transport policy.
 	ErrInvalidBaseURL = errors.New("apn: invalid APNs base URL")
 
-	// ErrInvalidResponseLimit reports a non-positive maximum response byte limit.
+	// ErrInvalidResponseLimit reports a non-positive or overflowing maximum
+	// response byte limit.
 	ErrInvalidResponseLimit = errors.New("apn: response limit must be greater than zero")
 
 	// ErrInvalidRequest reports an invalid request header, push type, priority,
@@ -148,8 +151,8 @@ func (e *ResponseTooLargeError) Unwrap() error {
 }
 
 // RejectionError wraps [ErrRejected] with the parsed APNs [Rejection].
-// Formatting and logging omit raw unrecognized response text and untrusted
-// server headers.
+// Formatting, logging, and JSON/text marshaling omit raw unrecognized response
+// text and untrusted server headers.
 type RejectionError struct {
 	// Rejection holds the parsed APNs rejection details.
 	Rejection Rejection
@@ -164,29 +167,42 @@ func (e *RejectionError) Error() string {
 }
 
 // String implements [fmt.Stringer] without echoing untrusted response text.
-func (e *RejectionError) String() string {
-	return e.Error()
+func (e RejectionError) String() string {
+	return fmt.Sprintf("apn: APNs rejected the request with HTTP %d", e.Rejection.StatusCode)
 }
 
 // GoString implements [fmt.GoStringer] without echoing untrusted response text.
-func (e *RejectionError) GoString() string {
-	if e == nil {
-		return "<nil>"
-	}
+func (e RejectionError) GoString() string {
 	return fmt.Sprintf("apn.RejectionError{StatusCode:%d, Reason:%s}", e.Rejection.StatusCode, e.Rejection.Reason.String())
 }
 
 // Format implements [fmt.Formatter] so %v, %+v, %#v, and %s redact untrusted text.
-func (e *RejectionError) Format(f fmt.State, _ rune) {
-	_, _ = f.Write([]byte(e.Error()))
+func (e RejectionError) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte(e.String()))
 }
 
 // LogValue implements [slog.LogValuer] without echoing untrusted response text.
-func (e *RejectionError) LogValue() slog.Value {
-	if e == nil {
-		return slog.StringValue("<nil>")
-	}
+func (e RejectionError) LogValue() slog.Value {
 	return slog.StringValue(e.GoString())
+}
+
+// MarshalText implements [encoding.TextMarshaler] without echoing untrusted response text.
+func (e RejectionError) MarshalText() ([]byte, error) {
+	return []byte(e.String()), nil
+}
+
+// MarshalJSON implements [json.Marshaler] with redacted status and reason fields,
+// omitting untrusted server headers and unknown response text.
+func (e RejectionError) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Error      string `json:"error"`
+		StatusCode int    `json:"status_code"`
+		Reason     string `json:"reason"`
+	}{
+		Error:      e.String(),
+		StatusCode: e.Rejection.StatusCode,
+		Reason:     e.Rejection.Reason.String(),
+	})
 }
 
 // Unwrap returns [ErrRejected].

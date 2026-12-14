@@ -326,3 +326,79 @@ func TestRejectsInvalidRequestBeforeContactingServer(t *testing.T) {
 		t.Fatalf("server was contacted %d times for invalid requests", calls.Load())
 	}
 }
+
+func TestSendsAllSevenPushTypesAndSupportsInvalidateAndCancellation(t *testing.T) {
+	t.Parallel()
+
+	var seenPushTypes []string
+	var seenAuths []string
+	srv := startH2CServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenPushTypes = append(seenPushTypes, r.Header.Get("apns-push-type"))
+		seenAuths = append(seenAuths, r.Header.Get("authorization"))
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	_, der, _ := generateSyntheticP256(t)
+	signer, err := apn.NewSignerFromPKCS8DER(der, "EXAMPLEKEY", "EXAMPLETEAM")
+	if err != nil {
+		t.Fatalf("signer: %v", err)
+	}
+	client, err := apn.NewClient(signer, "com.example.app", apn.WithInsecureLoopbackBaseURL(srv.URL))
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+
+	deviceToken := strings.Repeat("ab", 32)
+	pushTypes := []struct {
+		pt      apn.PushType
+		payload apn.Payload
+	}{
+		{apn.PushTypeAlert, apn.NewAlertPayload("T", "B")},
+		{apn.PushTypeBackground, apn.NewBackgroundPayload()},
+		{apn.PushTypeLocation, apn.NewBackgroundPayload()},
+		{apn.PushTypeVoIP, apn.NewBackgroundPayload()},
+		{apn.PushTypeComplication, apn.NewBackgroundPayload()},
+		{apn.PushTypeFileProvider, apn.NewBackgroundPayload()},
+		{apn.PushTypePushToTalk, apn.NewBackgroundPayload()},
+	}
+	for i, tc := range pushTypes {
+		if i == 1 {
+			client.InvalidateToken()
+		}
+		req := apn.NewRequest(tc.payload)
+		req.PushType = tc.pt
+		if _, err := client.Send(context.Background(), deviceToken, req); err != nil {
+			t.Fatalf("Send(%s): %v", tc.pt, err)
+		}
+	}
+
+	if len(seenPushTypes) != len(pushTypes) {
+		t.Fatalf("expected %d requests, got %d", len(pushTypes), len(seenPushTypes))
+	}
+	for i, tc := range pushTypes {
+		if seenPushTypes[i] != string(tc.pt) {
+			t.Fatalf("push_type[%d]: got %q, want %q", i, seenPushTypes[i], tc.pt)
+		}
+	}
+	// InvalidateToken before request 1 must produce a fresh ES256 signature.
+	if seenAuths[0] == seenAuths[1] {
+		t.Fatal("expected InvalidateToken to produce a fresh JWT signature")
+	}
+	// Requests 1..6 reuse the cached token.
+	for i := 2; i < len(seenAuths); i++ {
+		if seenAuths[i] != seenAuths[1] {
+			t.Fatalf("expected cached token reuse on request %d", i)
+		}
+	}
+
+	// Canceled context fails with ErrTransportFailed + context.Canceled and no URL leakage.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = client.Send(ctx, deviceToken, apn.NewRequest(apn.NewAlertPayload("T", "B")))
+	if !errors.Is(err, apn.ErrTransportFailed) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled Send: expected ErrTransportFailed+context.Canceled, got %v", err)
+	}
+	if strings.Contains(err.Error(), srv.URL) || strings.Contains(err.Error(), deviceToken) {
+		t.Fatalf("canceled Send error leaked URL or device token: %v", err)
+	}
+}

@@ -1,9 +1,11 @@
 package apn
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -485,20 +487,120 @@ func asciiLower(s string) string {
 	return b.String()
 }
 
-// UnmarshalJSON decodes a [Request], defaulting an omitted `push_type` to
-// [PushTypeAlert].
+// UnmarshalJSON decodes a [Request] strictly, requiring a JSON object with a
+// non-null `"payload"` field, exact case-sensitive field names, no duplicate
+// keys, and defaulting an omitted `"push_type"` to [PushTypeAlert].
 func (r *Request) UnmarshalJSON(data []byte) error {
-	type alias Request
-	var aux alias
-	if err := json.Unmarshal(data, &aux); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil {
 		return err
 	}
-	if aux.PushType == "" {
-		aux.PushType = PushTypeAlert
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return errors.New("apn: request must be a JSON object")
 	}
-	if _, err := resolvePushType(aux.PushType); err != nil {
+
+	var out Request
+	seen := make(map[string]struct{})
+	seenPayload := false
+
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return errors.New("apn: request key must be a string")
+		}
+		if _, dup := seen[key]; dup {
+			return errors.New("apn: duplicate request key")
+		}
+		seen[key] = struct{}{}
+
+		var rawVal json.RawMessage
+		if err := dec.Decode(&rawVal); err != nil {
+			return err
+		}
+		trimmed := bytes.TrimSpace(rawVal)
+		switch key {
+		case "payload":
+			if bytes.Equal(trimmed, []byte("null")) {
+				return errors.New("apn: request payload cannot be null")
+			}
+			if err := json.Unmarshal(rawVal, &out.Payload); err != nil {
+				return err
+			}
+			seenPayload = true
+		case "topic":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			if err := json.Unmarshal(rawVal, &out.Topic); err != nil {
+				return err
+			}
+		case "push_type":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			if err := json.Unmarshal(rawVal, &out.PushType); err != nil {
+				return err
+			}
+		case "apns_id":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			if err := json.Unmarshal(rawVal, &out.APNsID); err != nil {
+				return err
+			}
+		case "expiration":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var v uint64
+			if err := json.Unmarshal(rawVal, &v); err != nil {
+				return err
+			}
+			out.Expiration = &v
+		case "priority":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			var v Priority
+			if err := json.Unmarshal(rawVal, &v); err != nil {
+				return err
+			}
+			out.Priority = &v
+		case "collapse_id":
+			if bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			if err := json.Unmarshal(rawVal, &out.CollapseID); err != nil {
+				return err
+			}
+		}
+	}
+
+	endTok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if endDelim, ok := endTok.(json.Delim); !ok || endDelim != '}' {
+		return errors.New("apn: expected closing brace for request")
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("apn: trailing data after request JSON")
+	}
+	if !seenPayload {
+		return errors.New("apn: request missing required payload")
+	}
+	if out.PushType == "" {
+		out.PushType = PushTypeAlert
+	}
+	if _, err := resolvePushType(out.PushType); err != nil {
 		return errors.Join(err)
 	}
-	*r = Request(aux)
+	*r = out
 	return nil
 }

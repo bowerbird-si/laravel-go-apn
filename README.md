@@ -78,7 +78,7 @@ See the [getting started guide](docs/getting-started.md) for Laravel for Go `lar
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-24 tests · 3 fuzz targets (counted by `kit readme`)
+29 tests · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
