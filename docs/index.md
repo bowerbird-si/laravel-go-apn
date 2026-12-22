@@ -1,6 +1,6 @@
 # laravel-go-apn
 
-Apple Push Notification service (APNs) HTTP/2 client with ES256 `.p8` JWT signing, a 50-minute provider token cache, and a Laravel for Go 0.3 notification channel.
+Apple Push Notification service (APNs) HTTP/2 client with ES256 `.p8` JWT signing, a 50-minute provider token cache, and a Laravel for Go v0.5.0 notification channel.
 
 Community package, not affiliated with Laravel.
 

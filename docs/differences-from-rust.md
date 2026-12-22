@@ -21,7 +21,7 @@
    The Rust crate uses `aws-lc-rs`, `rustls-pki-types`, and `reqwest`. The root Go `apn` package uses only the Go standard library (`crypto/ecdsa`, `crypto/x509`, `encoding/pem`, and `net/http` `Protocols` for TLS ALPN HTTP/2 and loopback `h2c`). This gives the core package zero third-party dependencies and clean `GOARCH=386` support.
 
 2. **Adapter isolation in `laravelapn` and channel name `"apn"`.**
-   Rust uses a Cargo `laravel` feature on one crate with channel name `"laravel-rust-apn"`. Go places the `go.laravel.com v0.3.0` integration in subpackage `laravelapn`, registers channel name `"apn"` (matching Go channel packages such as `laravelfcm`'s `"fcm"`), and provides `laravelapn.New()` reading `APNS_*` environment variables alongside optional `Config.Client` injection.
+   Rust uses a Cargo `laravel` feature on one crate with channel name `"laravel-rust-apn"`. Go places the `go.laravel.com v0.5.0` integration in subpackage `laravelapn`, registers channel name `"apn"` (matching Go channel packages such as `laravelfcm`'s `"fcm"`), and provides `laravelapn.New()` reading `APNS_*` environment variables alongside optional `Config.Client` injection.
 
 3. **Safe formatting on `DeviceToken`, `Reason`, and errors.**
    Rust's `DeviceToken` separates `as_str()` from redacted `Debug`. In Go, `fmt.Sprintf("%s", v)` and `%v` invoke `String()`, so `DeviceToken.String()` (as well as `GoString`, `Format`, and `LogValue`) prints only `apn.DeviceToken{HexLen:N}`; call `DeviceToken.Value()` when you explicitly need the normalized hex string. Similarly, `Reason.String()` redacts unrecognized wire text to `Other([redacted])`; call `Reason.Raw()` when inspecting unknown APNs reasons.

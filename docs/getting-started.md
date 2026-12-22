@@ -5,7 +5,7 @@ Install `laravel-go-apn`, load an Apple `.p8` key, and send push notifications t
 ## Requirements
 
 - Go **1.27** or newer
-- Optional: Laravel for Go (**go.laravel.com v0.4.0**) when using the `laravelapn` subpackage
+- Optional: Laravel for Go (**go.laravel.com v0.5.0**) when using the `laravelapn` subpackage
 
 ## Installation
 
@@ -79,7 +79,7 @@ func (NewMessage) Via(any) []string {
 	return []string{laravelapn.ChannelName}
 }
 
-func (NewMessage) Messages(any) (notification.Messages, error) {
+func (NewMessage) Messages(context.Context, any) (notification.Messages, error) {
 	req := apn.NewRequest(apn.NewAlertPayload("Example", "A new message"))
 	return notification.Messages{Channels: []any{req}}, nil
 }

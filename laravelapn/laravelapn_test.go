@@ -45,7 +45,7 @@ func (n exampleNotification) Via(any) []string {
 	return []string{laravelapn.ChannelName}
 }
 
-func (n exampleNotification) Messages(any) (notification.Messages, error) {
+func (n exampleNotification) Messages(context.Context, any) (notification.Messages, error) {
 	return notification.Messages{
 		Channels: []any{n.req},
 	}, nil

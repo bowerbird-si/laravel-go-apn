@@ -19,7 +19,7 @@ title = "Hardened HTTP/2 client"
 text = "`Client` talks HTTP/2 to APNs Production or Sandbox with redirects disabled, 64 KiB response byte caps, strict HTTPS base URL validation, and redacted logging."
 
 [[feature]]
-title = "Laravel for Go 0.3 channel"
+title = "Laravel for Go v0.5.0 channel"
 text = "`laravelapn` installs `*Service` and the `\"apn\"` notification channel with `APNS_*` configuration, validated `Route`, and pre-send/pre-queue request checks."
 
 [[example]]
