@@ -5,7 +5,7 @@ Install `laravel-go-apn`, load an Apple `.p8` key, and send push notifications t
 ## Requirements
 
 - Go **1.27** or newer
-- Optional: Laravel for Go (**go.laravel.com v0.5.0**) when using the `laravelapn` subpackage
+- Optional: Laravel for Go (**go.laravel.com v0.7.0**) when using the `laravelapn` subpackage
 
 ## Installation
 
